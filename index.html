@@ -13,6 +13,7 @@
   <nav class="tabs" id="tabs">
     <button type="button" data-view="play" class="active">대국</button>
     <button type="button" data-view="review">복기·연습장</button>
+    <button type="button" data-view="records">내 기록</button>
   </nav>
 </header>
 
@@ -29,6 +30,7 @@
       <div class="card" id="status-card">
         <div id="mode-banner" class="mode-banner hidden"></div>
         <div id="status" class="status">엔진을 불러오는 중…</div>
+        <div id="mission" class="mission hidden"></div>
         <div id="over-actions" class="row buttons hidden"></div>
       </div>
 
@@ -41,6 +43,7 @@
           <button type="button" id="btn-hint">힌트 보기</button>
         </div>
         <div id="coach-idle" class="muted small">내 차례가 되면 분석 엔진이 국면을 살펴보고, 메이트나 노릴 게 있으면 알려 줄게.</div>
+        <div class="cand-box"><button type="button" id="btn-cand" disabled>후보 수 3개 보기</button><div id="cand"></div></div>
       </div>
 
       <div class="card quiz hidden" id="quiz-card" aria-live="polite"></div>
@@ -75,6 +78,9 @@
 
   <!-- 2. 게임 끝 복기 + 메이트 연습장 -->
   <section id="view-review" class="view"></section>
+
+  <!-- 3. 내 기록 -->
+  <section id="view-records" class="view"></section>
 </main>
 
 <footer class="foot">

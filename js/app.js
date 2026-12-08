@@ -4,9 +4,10 @@ import { BoardView } from './board.js';
 import * as store from './storage.js';
 import { renderReview, addPuzzlesFromGame, fmtDate } from './review.js';
 import { INTENTS, classifyMove, intentLabel } from './intent.js';
+import { pickMission, updateMission, missionHtml, userFirstMoves, renderRecords } from './records.js';
 import {
   MATE_ALERT_MAX, CHANCE_MIN_GAIN, CHANCE_KEEP, scoreToCp, uciToMove, uciToSan,
-  kingEscapeSquares, checkingMoves, other,
+  kingEscapeSquares, checkingMoves, other, pvToSan,
 } from './coach.js';
 
 // 엔진 난이도. Skill Level(0~20)과 탐색 깊이/시간을 같이 낮춘다.
@@ -109,6 +110,7 @@ function turnStatus() {
   const mine = S.chess.turn() === S.userColor;
   const check = S.chess.inCheck() ? ' — 체크!' : '';
   setStatus(mine ? `내 차례${check}` : `엔진 차례${check}`);
+  renderCand();
 }
 
 // ---------- 코치: 알림과 힌트 ----------
@@ -190,6 +192,9 @@ function applyOverlays(marks, arrows) {
     q.cls.arrows.forEach((x) => a.push({ ...x, color: 'var(--intent)' }));
     m[q.move.to] = m[q.move.to] || 'mark-intent';
   }
+  if (S.cand && S.cand.lines && S.cand.fen === S.chess.fen()) {
+    S.cand.lines.forEach((l, i) => a.push({ from: l.uci.slice(0, 2), to: l.uci.slice(2, 4), color: CAND_COLORS[i] }));
+  }
   board.setMarks(m);
   board.setArrows(a);
 }
@@ -245,6 +250,7 @@ function answerQuiz(choice) {
     S.quizzes.push({ moveNo: q.moveNo, san: q.move.san, main: q.cls.main, ids: q.cls.ids, choice, correct: q.correct, skipped: !choice });
   }
   if (!choice) { S.quiz = null; }
+  refreshMission();
   // 퀴즈를 낸 동안 미뤄 둔 메이트 위협 경고를 이제 보여 준다
   if (S.threat) S.threatShown = true;
   renderQuiz();
@@ -268,8 +274,70 @@ function clearQuizAndThreat() {
   S.quiz = null;
   S.threat = null;
   S.threatShown = false;
+  S.cand = null;
   renderQuiz();
   renderThreat();
+  renderCand();
+}
+
+// ---------- 미션 ----------
+function refreshMission(atEnd = false) {
+  const el = $('mission');
+  if (S.mission) {
+    const hist = S.chess.history({ verbose: true });
+    const mine = hist.filter((m) => m.color === S.userColor);
+    updateMission(S.mission, {
+      first: mine.map((m) => m.san),
+      chess: S.chess,
+      quizzes: S.quizzes,
+      userColor: S.userColor,
+      castled: mine.some((m) => m.san.startsWith('O-O')),
+    }, atEnd);
+  }
+  el.classList.toggle('hidden', !S.mission);
+  el.innerHTML = S.mission ? missionHtml(S.mission) : '';
+}
+
+// ---------- 후보 수 3개 ----------
+function fmtScore(score) {
+  if (score.type === 'mate') return score.value > 0 ? `M${score.value}` : `-M${-score.value}`;
+  const v = score.value / 100;
+  return `${v > 0 ? '+' : ''}${v.toFixed(1)}`;
+}
+
+const CAND_COLORS = ['#2b8a3e', '#1c7ed6', '#e8590c'];
+
+function renderCand() {
+  const btn = $('btn-cand');
+  const box = $('cand');
+  const myTurn = S.ready && !S.over && !S.thinking && S.chess.turn() === S.userColor;
+  btn.disabled = !myTurn || (S.cand && S.cand.loading);
+  btn.textContent = S.cand && S.cand.loading ? '후보 수 계산 중…' : '후보 수 3개 보기';
+  if (!S.cand || S.cand.loading) { box.innerHTML = ''; redrawOverlays(); return; }
+  box.innerHTML = S.cand.lines.length
+    ? `<ol class="cand-list">${S.cand.lines.map((l, i) => `<li><span class="cand-dot" style="background:${CAND_COLORS[i]}"></span><b>${esc(l.san)}</b> <span class="muted small">${esc(l.cont)}</span><span class="cand-score">${fmtScore(l.score)}</span></li>`).join('')}</ol>
+       <p class="muted small">점수는 내 기준(+면 내가 유리). 평소 안 두던 수도 살펴봐.</p>`
+    : '<p class="muted small">둘 수 있는 수가 없어.</p>';
+  redrawOverlays();
+}
+
+async function showCandidates() {
+  if (S.over || S.thinking || S.chess.turn() !== S.userColor) return;
+  const fen = S.chess.fen();
+  const game = S.gameId;
+  S.cand = { loading: true, fen };
+  renderCand();
+  const res = await ana.search(fen, { depth: 12, movetime: 2000, multipv: 3, tag: 'cand' });
+  if (game !== S.gameId || res.cancelled || S.chess.fen() !== fen) return;
+  S.candUsed = (S.candUsed || 0) + 1;
+  S.cand = {
+    fen,
+    lines: res.lines.slice(0, 3).map((l) => {
+      const san = pvToSan(fen, l.pv, 4);
+      return { uci: l.pv[0], san: san[0], cont: san.slice(1).join(' '), score: l.score };
+    }),
+  };
+  renderCand();
 }
 
 function nullMoveFen(fen) {
@@ -397,6 +465,7 @@ function endGame(text) {
 
   const actions = [];
   if (S.mode === 'game') {
+    refreshMission(true);
     saveGame(text);
     actions.push(['복기 보기 →', () => openReview(S.lastGameId), true]);
     actions.push(['새 게임', () => newGame()]);
@@ -447,6 +516,8 @@ function saveGame(text) {
     resultText: text,
     moves: S.chess.history(),
     records: S.records.map(cleanRecord),
+    first: userFirstMoves(S.chess.history(), S.userColor),
+    mission: S.mission,
     quizzes: S.quizzes,
   };
   const data = store.load();
@@ -489,10 +560,14 @@ function userMove(m) {
   clearQuizAndThreat();
   S.turn = null;
   ana.cancelTag('turn');
+  ana.cancelTag('cand');
+  S.cand = null;
+  renderCand();
   setAnaState('');
   renderCoach();
   refreshBoard();
   if (S.chess.isCheckmate() && rec) rec.status = rec.hint >= 3 ? 'hinted' : 'found';
+  refreshMission();
   if (checkGameOver()) return;
   if (S.mode === 'practice') {
     S.puzzleLeft--;
@@ -594,6 +669,9 @@ function newGame(opts = {}) {
   S.sinceQuiz = 1;
   clearQuizAndThreat();
   S.records = [];
+  S.mission = S.mode === 'game' ? pickMission(S.userColor) : null;
+  S.cand = null;
+  renderCand();
   S.baseline = opts.baseline ?? (opts.fen ? null : 0);
   if (S.puzzle) {
     const p = store.load().practice.find((x) => x.id === S.puzzle.id);
@@ -601,6 +679,7 @@ function newGame(opts = {}) {
   }
   $('btn-resign').disabled = false;
   renderOverActions([]);
+  refreshMission();
   renderBanner();
   board.setOrientation(S.userColor);
   board.clearSelection();
@@ -620,6 +699,7 @@ function showView(name) {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
   if (name === 'review') renderReviewView();
+  if (name === 'records') renderRecords($('view-records'));
 }
 
 function openReview(gameId, scrollToPractice = false) {
@@ -632,6 +712,7 @@ function openReview(gameId, scrollToPractice = false) {
 function renderReviewView() {
   const games = store.load().games;
   let game = games.find((g) => g.id === S.reviewGameId) || games[games.length - 1] || null;
+  const extras = { missionHtml: game && game.mission ? `<div class="card"><h2>미션</h2>${missionHtml(game.mission)}</div>` : '' };
   renderReview($('view-review'), game, games.slice(-30), {
     selectGame: (id) => { S.reviewGameId = id; renderReviewView(); },
     retry: (rec, g) => newGame({
@@ -645,7 +726,7 @@ function renderReviewView() {
       store.save();
       renderReviewView();
     },
-  });
+  }, extras);
 }
 
 function setupControls() {
@@ -673,6 +754,7 @@ function setupControls() {
     endGame('기권했어. 다음 판에서 다시!');
   });
   $('btn-flip').addEventListener('click', () => board.setOrientation(board.orientation === 'w' ? 'b' : 'w'));
+  $('btn-cand').addEventListener('click', showCandidates);
   $('btn-hint').addEventListener('click', () => {
     if (!S.turn || S.turn.hint >= 3) return;
     S.turn.hint++;
