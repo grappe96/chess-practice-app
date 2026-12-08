@@ -94,6 +94,10 @@ export class Engine {
     this.current = job;
     const mpv = job.opts.multipv || 1;
     if (this.options.MultiPV !== mpv) this.setOption('MultiPV', mpv);
+    // 요청마다 다른 옵션(예: Skill Level)은 탐색이 멈춰 있을 때 넣는다
+    for (const [k, v] of Object.entries(job.opts.options || {})) {
+      if (this.options[k] !== v) this.setOption(k, v);
+    }
     this.send(`position fen ${job.fen}`);
     let go = 'go';
     if (job.opts.depth) go += ` depth ${job.opts.depth}`;
