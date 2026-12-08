@@ -370,7 +370,7 @@ function userMove(m) {
     if (S.puzzleLeft <= 0) { failPuzzle(`${S.puzzle.n}수 안에 메이트하지 못했어`); return; }
   }
   postAnalyze(S.chess.fen(), rec).then(() => {
-    if (S.mode === 'practice' && rec && rec.status === 'missed') failPuzzle('메이트 수순에서 벗어났어. 상대가 빠져나갈 수 있어');
+    if (S.mode === 'practice' && rec && rec.status === 'missed') failPuzzle(`${S.puzzle.n}수 안에 메이트하는 길에서 벗어났어`);
   });
   engineMove();
 }
