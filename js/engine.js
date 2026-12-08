@@ -87,6 +87,19 @@ export class Engine {
     if (this.current) { this.current.cancelled = true; this.send('stop'); }
   }
 
+  // opts.tag 이 같은 요청만 취소한다 (다른 요청은 그대로 진행)
+  cancelTag(tag) {
+    this.queue = this.queue.filter((job) => {
+      if (job.opts.tag !== tag) return true;
+      job.resolve({ bestmove: null, lines: [], depth: 0, cancelled: true });
+      return false;
+    });
+    if (this.current && this.current.opts.tag === tag && !this.current.cancelled) {
+      this.current.cancelled = true;
+      this.send('stop');
+    }
+  }
+
   _next() {
     if (this.current || !this.queue.length || !this.worker) return;
     const job = this.queue.shift();
