@@ -1,5 +1,6 @@
 // 게임 끝 복기 화면과 메이트 연습장 목록
 import * as store from './storage.js';
+import { intentLabel } from './intent.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
@@ -78,7 +79,7 @@ export function renderReview(root, game, games, handlers, extras = {}) {
       : '<p class="muted">이번 게임에서는 메이트·기회 알림이 없었어.</p>'}
   </div>`);
 
-  if (extras.quizHtml) parts.push(extras.quizHtml);
+  parts.push(quizSection(game));
   if (extras.missionHtml) parts.push(extras.missionHtml);
 
   root.innerHTML = parts.join('');
@@ -130,4 +131,17 @@ export function addPuzzlesFromGame(game) {
   }
   if (added) store.save();
   return added;
+}
+
+function quizSection(game) {
+  const qs = game.quizzes || [];
+  if (!qs.length) return '<div class="card"><h2>상대 의도 퀴즈</h2><p class="muted">이번 게임에서는 퀴즈가 없었어.</p></div>';
+  const answered = qs.filter((q) => !q.skipped);
+  const right = qs.filter((q) => q.correct).length;
+  const rows = qs.map((q) => `<div class="quiz-row">
+      <span class="rv-move">${q.moveNo}수</span><span class="chip">${esc(q.san)}</span>
+      <span class="badge ${q.skipped ? 'mid' : q.correct ? 'ok' : 'bad'}">${q.skipped ? '건너뜀' : q.correct ? '정답' : '오답'}</span>
+      <span class="small">정답: ${intentLabel(q.main)}${q.choice && !q.correct ? ` · 내 답: ${intentLabel(q.choice)}` : ''}</span>
+    </div>`).join('');
+  return `<div class="card"><h2>상대 의도 퀴즈 <span class="muted small">${qs.length}문제 · 답한 ${answered.length}개 중 ${right}개 정답</span></h2>${rows}</div>`;
 }

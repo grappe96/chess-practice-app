@@ -3,6 +3,7 @@ import { Engine } from './engine.js';
 import { BoardView } from './board.js';
 import * as store from './storage.js';
 import { renderReview, addPuzzlesFromGame, fmtDate } from './review.js';
+import { INTENTS, classifyMove, intentLabel } from './intent.js';
 import {
   MATE_ALERT_MAX, CHANCE_MIN_GAIN, CHANCE_KEEP, scoreToCp, uciToMove, uciToSan,
   kingEscapeSquares, checkingMoves, other,
@@ -23,6 +24,8 @@ const DEFAULT_LEVEL = 2;
 const ENGINE_MIN_DELAY = 450;                    // 엔진이 너무 빨리 두면 수를 놓치기 쉬워서 최소 대기
 const TURN_ANALYSIS = { depth: 14, movetime: 2500, tag: 'turn' }; // 내 차례 분석
 const POST_ANALYSIS = { depth: 12, movetime: 1500, tag: 'post' }; // 내가 둔 뒤 국면 평가
+const THREAT_ANALYSIS = { depth: 12, movetime: 1200, tag: 'turn' }; // 상대 메이트 위협(널 무브) 확인
+const QUIZ_EVERY = 3; // 의도 퀴즈는 엔진 수 3개에 한 번 정도 (메이트 위협 수는 항상)
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -41,6 +44,11 @@ const S = {
   records: [],     // 이번 게임의 알림 기록
   baseline: null,  // 내가 직전에 둔 뒤의 평가(내 기준, cp). 기회 판단 기준점
   mode: 'game',    // 'game' | 'retry' | 'practice'
+  quiz: null,      // 지금 열린 의도 퀴즈
+  quizzes: [],     // 이번 게임 퀴즈 결과
+  sinceQuiz: 0,
+  threat: null,    // 상대의 메이트 위협 {n, move}
+  threatShown: false,
 };
 
 const play = new Engine('대국 엔진');
@@ -116,12 +124,11 @@ function renderCoach() {
   const hintBox = $('hint-box');
   const marks = {};
   const arrows = [];
-  $('coach-idle').classList.toggle('hidden', !!t);
+  $('coach-idle').classList.toggle('hidden', !!t || !!S.threatShown);
   if (!t) {
     alertEl.classList.add('hidden');
     hintBox.classList.add('hidden');
-    board.setMarks({});
-    board.setArrows([]);
+    applyOverlays({}, []);
     return;
   }
   alertEl.classList.remove('hidden');
@@ -170,15 +177,132 @@ function renderCoach() {
   const btn = $('btn-hint');
   btn.classList.toggle('hidden', t.hint >= 3);
   btn.textContent = HINT_LABELS[t.kind][Math.min(t.hint, 2)];
-  board.setMarks(marks);
-  board.setArrows(arrows);
+  applyOverlays(marks, arrows);
 }
 
-// 내 차례: 분석 엔진으로 메이트/기회를 찾는다
+// 힌트 표시 + 퀴즈 오답 화살표를 합쳐서 판에 그린다
+function applyOverlays(marks, arrows) {
+  S.hintMarks = marks; S.hintArrows = arrows;
+  const m = { ...marks };
+  const a = [...arrows];
+  const q = S.quiz;
+  if (q && q.answered && !q.correct) {
+    q.cls.arrows.forEach((x) => a.push({ ...x, color: 'var(--intent)' }));
+    m[q.move.to] = m[q.move.to] || 'mark-intent';
+  }
+  board.setMarks(m);
+  board.setArrows(a);
+}
+function redrawOverlays() { applyOverlays(S.hintMarks || {}, S.hintArrows || []); }
+
+// 상대의 메이트 위협 경고
+function renderThreat() {
+  const el = $('threat');
+  const show = !!(S.threat && S.threatShown);
+  el.classList.toggle('hidden', !show);
+  if (show) {
+    el.innerHTML = `⚠ 상대가 메이트를 노리고 있어<span class="sub">그냥 두면 ${S.threat.n}수 안에 메이트당할 수 있어. 막는 수를 찾아봐.</span>`;
+  }
+  $('coach-idle').classList.toggle('hidden', !!S.turn || show);
+}
+
+// 상대 의도 퀴즈
+function renderQuiz() {
+  const card = $('quiz-card');
+  const q = S.quiz;
+  card.classList.toggle('hidden', !q);
+  if (!q) return;
+  const buttons = INTENTS.map((it) => {
+    let cls = '';
+    if (q.answered) {
+      if (it.id === q.cls.main) cls = 'right';
+      else if (it.id === q.choice) cls = q.cls.ids.includes(it.id) ? 'right-ish' : 'wrong';
+    }
+    return `<button type="button" class="quiz-opt ${cls}" data-id="${it.id}" ${q.answered ? 'disabled' : ''}>${it.label}</button>`;
+  }).join('');
+  let feedback = '';
+  if (q.answered) {
+    const others = q.cls.ids.filter((id) => id !== q.cls.main);
+    if (q.correct && q.choice === q.cls.main) feedback = `<p class="ok-text"><b>정답!</b> ${esc(q.cls.text)}</p>`;
+    else if (q.correct) feedback = `<p class="ok-text"><b>맞아!</b> 그 의도도 있어. 다만 더 큰 의도는 <b>${intentLabel(q.cls.main)}</b>: ${esc(q.cls.text)}</p>`;
+    else feedback = `<p class="bad-text"><b>아쉬워.</b> 정답은 <b>${intentLabel(q.cls.main)}</b>. ${esc(q.cls.text)} <span class="muted">(보라색 화살표)</span></p>`;
+    if (others.length && !(q.correct && q.choice !== q.cls.main)) feedback += `<p class="muted small">함께 들어 있는 의도: ${others.map(intentLabel).join(', ')}</p>`;
+  }
+  card.innerHTML = `<h2>상대가 왜 이 수를 뒀을까? <span class="chip">${esc(q.move.san)}</span></h2>
+    <div class="quiz-opts">${buttons}</div>${feedback}
+    ${q.answered ? '' : '<button type="button" class="link small" id="quiz-skip">건너뛰기</button>'}`;
+  card.querySelectorAll('.quiz-opt').forEach((b) => b.addEventListener('click', () => answerQuiz(b.dataset.id)));
+  card.querySelector('#quiz-skip')?.addEventListener('click', () => answerQuiz(null));
+}
+
+function answerQuiz(choice) {
+  const q = S.quiz;
+  if (!q || q.answered) return;
+  q.answered = true;
+  q.choice = choice;
+  q.correct = !!choice && q.cls.ids.includes(choice);
+  if (S.mode === 'game') {
+    S.quizzes.push({ moveNo: q.moveNo, san: q.move.san, main: q.cls.main, ids: q.cls.ids, choice, correct: q.correct, skipped: !choice });
+  }
+  if (!choice) { S.quiz = null; }
+  // 퀴즈를 낸 동안 미뤄 둔 메이트 위협 경고를 이제 보여 준다
+  if (S.threat) S.threatShown = true;
+  renderQuiz();
+  renderThreat();
+  redrawOverlays();
+}
+
+// 엔진 수 직후 퀴즈를 낼지 정한다
+function maybeQuiz(fenBefore, move, threat) {
+  S.sinceQuiz++;
+  if (S.mode === 'practice' || !move || move.captured) return;
+  const cls = classifyMove(fenBefore, move, threat);
+  if (!cls) return;
+  // 메이트 위협이 생긴 수는 항상 묻고, 그 밖에는 엔진 수 3개에 한 번 정도
+  if (cls.main !== 'mate' && S.sinceQuiz < QUIZ_EVERY) return;
+  S.sinceQuiz = 0;
+  S.quiz = { move, cls, moveNo: moveNoOf(fenBefore), answered: false };
+}
+
+function clearQuizAndThreat() {
+  S.quiz = null;
+  S.threat = null;
+  S.threatShown = false;
+  renderQuiz();
+  renderThreat();
+}
+
+function nullMoveFen(fen) {
+  const p = fen.split(' ');
+  p[1] = p[1] === 'w' ? 'b' : 'w';
+  p[3] = '-';
+  return p.join(' ');
+}
+
+// 내 차례: 상대의 메이트 위협·퀴즈를 먼저 보고, 분석 엔진으로 메이트/기회를 찾는다
 async function analyzeTurn() {
   const token = S.token;
   const fen = S.chess.fen();
   setAnaState('분석 중…');
+  const hist = S.chess.history({ verbose: true });
+  const last = hist[hist.length - 1];
+  if (S.mode !== 'practice' && last && last.color !== S.userColor) {
+    let threat = null;
+    if (!S.chess.inCheck()) {
+      const tr = await ana.search(nullMoveFen(fen), THREAT_ANALYSIS);
+      if (token !== S.token || tr.cancelled || S.chess.fen() !== fen || S.over) return;
+      const l = tr.lines[0];
+      if (l && l.score.type === 'mate' && l.score.value > 0 && l.score.value <= MATE_ALERT_MAX) {
+        threat = { n: l.score.value, move: l.pv[0], moveSan: uciToSan(nullMoveFen(fen), l.pv[0]) };
+      }
+    }
+    S.threat = threat;
+    maybeQuiz(last.before, last, threat);
+    // 퀴즈가 나오면 위협 경고는 답한 뒤에 (답을 미리 알려 주지 않으려고)
+    S.threatShown = !!threat && !S.quiz;
+    renderQuiz();
+    renderThreat();
+  }
   const res = await ana.search(fen, TURN_ANALYSIS);
   if (token !== S.token || res.cancelled || S.chess.fen() !== fen || S.over) return;
   setAnaState('');
@@ -263,6 +387,7 @@ function endGame(text) {
   play.cancelAll();
   ana.cancelAll();
   for (const r of S.records) if (r.status === 'pending') r.status = 'unknown';
+  clearQuizAndThreat();
   S.turn = null;
   renderCoach();
   setAnaState('');
@@ -322,6 +447,7 @@ function saveGame(text) {
     resultText: text,
     moves: S.chess.history(),
     records: S.records.map(cleanRecord),
+    quizzes: S.quizzes,
   };
   const data = store.load();
   data.games.push(game);
@@ -357,6 +483,10 @@ function userMove(m) {
   }
   const rec = S.turn && S.turn.fen === fenBefore ? S.turn : null;
   if (rec) rec.played = mv.san;
+  if (S.quiz && !S.quiz.answered && S.mode === 'game') {
+    S.quizzes.push({ moveNo: S.quiz.moveNo, san: S.quiz.move.san, main: S.quiz.cls.main, ids: S.quiz.cls.ids, choice: null, correct: false, skipped: true });
+  }
+  clearQuizAndThreat();
   S.turn = null;
   ana.cancelTag('turn');
   setAnaState('');
@@ -454,11 +584,15 @@ function newGame(opts = {}) {
   S.level = +$('sel-level').value;
   S.startFen = opts.fen || null;
   S.chess = new Chess(opts.fen || undefined);
-  S.userColor = opts.fen ? S.chess.turn() : pick === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : pick;
+  for (const m of opts.moves || []) S.chess.move(m);
+  S.userColor = opts.userColor || (opts.fen ? S.chess.turn() : pick === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : pick);
   S.over = false;
   S.result = '';
   S.thinking = false;
   S.turn = null;
+  S.quizzes = [];
+  S.sinceQuiz = 1;
+  clearQuizAndThreat();
   S.records = [];
   S.baseline = opts.baseline ?? (opts.fen ? null : 0);
   if (S.puzzle) {

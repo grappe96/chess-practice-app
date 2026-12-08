@@ -34,6 +34,7 @@
 
       <div class="card coach" id="coach">
         <div class="coach-head"><h2>코치</h2><span id="ana-state" class="muted small"></span></div>
+        <div id="threat" class="alert threat hidden" role="alert"></div>
         <div id="alert" class="alert hidden" role="status" aria-live="polite"></div>
         <div id="hint-box" class="hidden">
           <div id="hint-text" class="hint-text"></div>
@@ -41,6 +42,8 @@
         </div>
         <div id="coach-idle" class="muted small">내 차례가 되면 분석 엔진이 국면을 살펴보고, 메이트나 노릴 게 있으면 알려 줄게.</div>
       </div>
+
+      <div class="card quiz hidden" id="quiz-card" aria-live="polite"></div>
 
       <div class="card">
         <h2>새 게임</h2>

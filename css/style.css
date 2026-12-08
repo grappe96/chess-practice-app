@@ -186,4 +186,18 @@ button.link { border: none; background: none; padding: 0; color: var(--accent); 
   .rv-retry { grid-column: 1; grid-row: auto; justify-self: start; }
 }
 
+:root { --intent: #7048e8; }
+.alert.threat { background: var(--mate-bg); color: var(--mate); box-shadow: inset 4px 0 0 var(--mate); }
+.quiz h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.quiz-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+.quiz-opt { text-align: left; }
+.quiz-opt.right { border-color: var(--ok); background: rgba(29, 122, 58, .15); color: var(--ok); font-weight: 700; opacity: 1; }
+.quiz-opt.right-ish { border-color: var(--ok); opacity: 1; }
+.quiz-opt.wrong { border-color: var(--bad); background: rgba(179, 38, 30, .12); color: var(--bad); opacity: 1; }
+.ok-text { color: var(--ok); margin: 6px 0; }
+.bad-text { color: var(--bad); margin: 6px 0; }
+.ok-text .muted, .bad-text .muted { color: var(--muted); }
+.quiz-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 0; border-bottom: 1px dashed var(--border); }
+.quiz-row:last-child { border-bottom: none; }
+
 .foot { text-align: center; color: var(--muted); font-size: .8rem; padding: 20px 16px 28px; }
