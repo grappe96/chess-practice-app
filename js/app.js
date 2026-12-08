@@ -2,6 +2,7 @@ import { Chess } from '../vendor/chess.js/chess.js';
 import { Engine } from './engine.js';
 import { BoardView } from './board.js';
 import * as store from './storage.js';
+import { renderReview, addPuzzlesFromGame, fmtDate } from './review.js';
 import {
   MATE_ALERT_MAX, CHANCE_MIN_GAIN, CHANCE_KEEP, scoreToCp, uciToMove, uciToSan,
   kingEscapeSquares, checkingMoves, other,
@@ -39,6 +40,7 @@ const S = {
   turn: null,      // 이번 내 차례의 알림 정보 (메이트/기회)
   records: [],     // 이번 게임의 알림 기록
   baseline: null,  // 내가 직전에 둔 뒤의 평가(내 기준, cp). 기회 판단 기준점
+  mode: 'game',    // 'game' | 'retry' | 'practice'
 };
 
 const play = new Engine('대국 엔진');
@@ -225,7 +227,13 @@ async function postAnalyze(fenAfter, rec) {
   rec.status = ok ? (rec.hint >= 3 ? 'hinted' : 'found') : 'missed';
 }
 
+
 // ---------- 대국 흐름 ----------
+
+function userPlies() {
+  const hist = S.chess.history({ verbose: true });
+  return hist.filter((m) => m.color === S.userColor).length;
+}
 
 function checkGameOver() {
   const c = S.chess;
@@ -259,21 +267,96 @@ function endGame(text) {
   renderCoach();
   setAnaState('');
   $('think').textContent = ' ';
-  setStatus(text, true);
   $('btn-resign').disabled = true;
   board.clearSelection();
+
+  const actions = [];
+  if (S.mode === 'game') {
+    saveGame(text);
+    actions.push(['복기 보기 →', () => openReview(S.lastGameId), true]);
+    actions.push(['새 게임', () => newGame()]);
+  } else if (S.mode === 'retry') {
+    actions.push(['복기로 돌아가기', () => openReview(S.retryFrom), true]);
+    actions.push(['이 국면 다시', () => newGame(S.lastOpts)]);
+  } else if (S.mode === 'practice') {
+    const win = S.result === 'win';
+    finishPuzzle(win);
+    if (win) text = `성공! ${S.puzzle.n}수 안에 메이트했어 🎉`;
+    else if (!text.startsWith('실패')) text = `실패 — ${text}`;
+    actions.push(['다시 도전', () => newGame(S.lastOpts), !win]);
+    actions.push(['연습장으로', () => openReview(null, true), win]);
+  }
+  renderBanner();
+  setStatus(text, true);
+  renderOverActions(actions);
+}
+
+function renderOverActions(actions) {
+  const box = $('over-actions');
+  box.innerHTML = '';
+  box.classList.toggle('hidden', !actions.length);
+  for (const [label, fn, primary] of actions) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    if (primary) b.className = 'primary';
+    b.addEventListener('click', fn);
+    box.appendChild(b);
+  }
+}
+
+function cleanRecord(r) {
+  const { kind, n, fen, moveNo, ply, best, bestSan, e0, e1, e2, hint, status, cont, played } = r;
+  return { kind, n, fen, moveNo, ply, best, bestSan, e0, e1, e2, hint, status, cont, played };
+}
+
+function saveGame(text) {
+  if (S.saved || userPlies() === 0) return;
+  S.saved = true;
+  const game = {
+    id: S.startedAt,
+    date: S.startedAt,
+    userColor: S.userColor,
+    level: S.level,
+    result: S.result,
+    resultText: text,
+    moves: S.chess.history(),
+    records: S.records.map(cleanRecord),
+  };
+  const data = store.load();
+  data.games.push(game);
+  store.save();
+  addPuzzlesFromGame(game);
+  S.lastGameId = game.id;
+}
+
+// 연습장 퍼즐 결과 저장
+function finishPuzzle(win) {
+  const p = store.load().practice.find((x) => x.id === S.puzzle.id);
+  if (!p) return;
+  p.lastResult = win ? 'win' : 'fail';
+  if (win) p.solved = true;
+  store.save();
+}
+
+function failPuzzle(reason) {
+  if (S.over || S.mode !== 'practice') return;
+  S.result = 'fail';
+  endGame(`실패 — ${reason}`);
 }
 
 function userMove(m) {
   if (S.over || S.thinking || S.chess.turn() !== S.userColor) return;
   const fenBefore = S.chess.fen();
+  let mv;
   try {
-    S.chess.move({ from: m.from, to: m.to, promotion: m.promotion || 'q' });
+    mv = S.chess.move({ from: m.from, to: m.to, promotion: m.promotion || 'q' });
   } catch (e) {
     board.clearSelection();
     return;
   }
   const rec = S.turn && S.turn.fen === fenBefore ? S.turn : null;
+  if (rec) rec.played = mv.san;
   S.turn = null;
   ana.cancelTag('turn');
   setAnaState('');
@@ -281,8 +364,22 @@ function userMove(m) {
   refreshBoard();
   if (S.chess.isCheckmate() && rec) rec.status = rec.hint >= 3 ? 'hinted' : 'found';
   if (checkGameOver()) return;
-  postAnalyze(S.chess.fen(), rec);
+  if (S.mode === 'practice') {
+    S.puzzleLeft--;
+    renderBanner();
+    if (S.puzzleLeft <= 0) { failPuzzle(`${S.puzzle.n}수 안에 메이트하지 못했어`); return; }
+  }
+  postAnalyze(S.chess.fen(), rec).then(() => {
+    if (S.mode === 'practice' && rec && rec.status === 'missed') failPuzzle('메이트 수순에서 벗어났어. 상대가 빠져나갈 수 있어');
+  });
   engineMove();
+}
+
+function engineSearchOpts() {
+  // 연습장에서는 상대가 최선의 방어를 한다
+  if (S.mode === 'practice') return { depth: 14, movetime: 1500, options: { 'Skill Level': 20 } };
+  const lv = LEVELS[S.level];
+  return { depth: lv.depth, movetime: lv.movetime, options: { 'Skill Level': lv.skill } };
 }
 
 async function engineMove() {
@@ -290,11 +387,8 @@ async function engineMove() {
   S.thinking = true;
   turnStatus();
   $('think').textContent = '생각 중…';
-  const lv = LEVELS[S.level];
   const started = performance.now();
-  const res = await play.search(S.chess.fen(), {
-    depth: lv.depth, movetime: lv.movetime, options: { 'Skill Level': lv.skill },
-  });
+  const res = await play.search(S.chess.fen(), engineSearchOpts());
   const wait = ENGINE_MIN_DELAY - (performance.now() - started);
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   if (token !== S.token || S.over) return;
@@ -313,15 +407,49 @@ async function engineMove() {
   analyzeTurn();
 }
 
-// opts.fen: 특정 국면에서 시작(복기 다시 두기 등). 이때 내 색은 그 국면의 차례.
+function renderBanner() {
+  const el = $('mode-banner');
+  if (S.mode === 'game') { el.classList.add('hidden'); el.innerHTML = ''; return; }
+  el.classList.remove('hidden');
+  if (S.over) {
+    el.innerHTML = S.mode === "retry" ? `<b>복기 다시 두기</b> · ${esc(S.retryLabel || "")} 국면` : `<b>메이트 연습장</b> · ♚ ${S.puzzle.n}수 메이트 퍼즐`;
+    return;
+  }
+  if (S.mode === "retry") {
+    el.innerHTML = `<b>복기 다시 두기</b> · ${esc(S.retryLabel || '')} 국면부터 다시 둬 봐. 이 판은 기록에 남지 않아.
+      <div class="row buttons"><button type="button" id="bn-back">복기로 돌아가기</button></div>`;
+    el.querySelector('#bn-back').addEventListener('click', () => openReview(S.retryFrom));
+  } else {
+    el.innerHTML = `<b>메이트 연습장</b> · ♚ ${S.puzzle.n}수 안에 메이트시켜 봐. 상대는 최선을 다해 막아. (남은 내 수: ${Math.max(0, S.puzzleLeft)})
+      <div class="row buttons"><button type="button" id="bn-retry">처음부터</button><button type="button" id="bn-list">연습장으로</button></div>`;
+    el.querySelector('#bn-retry').addEventListener('click', () => newGame(S.lastOpts));
+    el.querySelector('#bn-list').addEventListener('click', () => openReview(null, true));
+  }
+}
+
+// opts.fen: 특정 국면에서 시작. 이때 내 색은 그 국면의 차례.
 // opts.baseline: 그 국면 직전의 평가(기회 알림 기준점)
+// opts.mode: 'game' | 'retry'(복기 다시 두기, 기록 안 남김) | 'practice'(메이트 연습장)
 function newGame(opts = {}) {
+  // 두던 게임을 중간에 버리면 지금까지의 기록만 저장
+  if (S.ready && S.mode === 'game' && !S.over && userPlies() >= 2) {
+    S.result = 'stopped';
+    saveGame('중간에 새 게임을 시작함');
+  }
   S.token++;
   S.gameId++;
   play.cancelAll();
   ana.cancelAll();
   play.newGame();
   ana.newGame();
+  S.mode = opts.mode || 'game';
+  S.lastOpts = opts;
+  S.puzzle = opts.puzzle || null;
+  S.puzzleLeft = S.puzzle ? S.puzzle.n : 0;
+  S.retryFrom = opts.retryFrom ?? null;
+  S.retryLabel = opts.label || '';
+  S.saved = false;
+  S.startedAt = Date.now();
   const pick = $('sel-color').value;
   S.level = +$('sel-level').value;
   S.startFen = opts.fen || null;
@@ -333,16 +461,57 @@ function newGame(opts = {}) {
   S.turn = null;
   S.records = [];
   S.baseline = opts.baseline ?? (opts.fen ? null : 0);
+  if (S.puzzle) {
+    const p = store.load().practice.find((x) => x.id === S.puzzle.id);
+    if (p) { p.attempts = (p.attempts || 0) + 1; store.save(); }
+  }
   $('btn-resign').disabled = false;
+  renderOverActions([]);
+  renderBanner();
   board.setOrientation(S.userColor);
   board.clearSelection();
   renderCoach();
   setAnaState('');
   refreshBoard();
-  $('name-top').textContent = `엔진 · ${LEVELS[S.level].name.replace(' (기본)', '')}`;
+  $('name-top').textContent = S.mode === 'practice' ? '엔진 · 최선 방어' : `엔진 · ${LEVELS[S.level].name.replace(' (기본)', '')}`;
   $('name-bottom').textContent = `나 (${S.userColor === 'w' ? '백' : '흑'})`;
+  showView('play');
   if (S.chess.turn() !== S.userColor) engineMove();
   else { turnStatus(); analyzeTurn(); }
+}
+
+// ---------- 화면 전환과 복기 ----------
+
+function showView(name) {
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
+  if (name === 'review') renderReviewView();
+}
+
+function openReview(gameId, scrollToPractice = false) {
+  if (gameId != null) S.reviewGameId = gameId;
+  showView('review');
+  if (scrollToPractice) $('practice')?.scrollIntoView({ block: 'start' });
+  else window.scrollTo(0, 0);
+}
+
+function renderReviewView() {
+  const games = store.load().games;
+  let game = games.find((g) => g.id === S.reviewGameId) || games[games.length - 1] || null;
+  renderReview($('view-review'), game, games.slice(-30), {
+    selectGame: (id) => { S.reviewGameId = id; renderReviewView(); },
+    retry: (rec, g) => newGame({
+      fen: rec.fen, baseline: rec.e0, mode: 'retry', retryFrom: g.id,
+      label: `${fmtDate(g.date)} 게임 ${rec.moveNo}수`,
+    }),
+    solve: (p) => newGame({ fen: p.fen, mode: 'practice', puzzle: p }),
+    deletePuzzle: (id) => {
+      const data = store.load();
+      data.practice = data.practice.filter((p) => p.id !== id);
+      store.save();
+      renderReviewView();
+    },
+  });
 }
 
 function setupControls() {
@@ -357,14 +526,15 @@ function setupControls() {
   if (['w', 'b', 'r'].includes(st.color)) $('sel-color').value = st.color;
   sel.addEventListener('change', () => {
     store.setSetting('level', +sel.value);
-    // 난이도는 바로 다음 엔진 수부터 적용
+    // 난이도는 바로 다음 엔진 수부터 적용 (연습장은 항상 최선 방어)
     S.level = +sel.value;
-    $('name-top').textContent = `엔진 · ${LEVELS[S.level].name.replace(' (기본)', '')}`;
+    if (S.mode !== 'practice') $('name-top').textContent = `엔진 · ${LEVELS[S.level].name.replace(' (기본)', '')}`;
   });
   $('sel-color').addEventListener('change', () => store.setSetting('color', $('sel-color').value));
   $('btn-new').addEventListener('click', () => newGame());
   $('btn-resign').addEventListener('click', () => {
     if (S.over) return;
+    if (S.mode === 'practice') { failPuzzle('포기했어'); return; }
     S.result = 'loss';
     endGame('기권했어. 다음 판에서 다시!');
   });
@@ -374,6 +544,7 @@ function setupControls() {
     S.turn.hint++;
     renderCoach();
   });
+  document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
 }
 
 async function main() {
@@ -392,4 +563,4 @@ async function main() {
 main();
 
 // 디버그·점검용
-window.__app = { S, play, ana, board, newGame };
+window.__app = { S, play, ana, board, newGame, showView, store };
