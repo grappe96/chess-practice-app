@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.wasm binary
+*.png binary
+engine/*.js -text
+engine/Copying.txt -text
+LICENSE -text
+vendor/chess.js/chess.js -text

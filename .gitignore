@@ -1,0 +1,17 @@
+# secrets
+.env
+.env.*
+*.pem
+*.key
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# local scratch
+node_modules/
+tmp/
+*.log
