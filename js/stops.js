@@ -70,7 +70,8 @@ export function buildStops(game, line = replayLine(game)) {
     if (s.kind === 'quiz') { if (q >= MAX_QUIZ) continue; q++; }
     out.push(s);
   }
-  return out.sort((a, b) => a.at - b.at);
+  // 같은 국면이면 방금 둔 상대 수에 대한 퀴즈를 먼저
+  return out.sort((a, b) => a.at - b.at || (a.kind === 'quiz' ? -1 : 0) - (b.kind === 'quiz' ? -1 : 0));
 }
 
 // 메이트 위협 수는 꼭, 나머지는 의도 종류가 겹치지 않게 판 전체에 고루

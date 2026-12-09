@@ -1,6 +1,8 @@
 // 내 기록 화면 + 다른 길 미션
 import * as store from './storage.js';
 import { icon } from './icons.js';
+import { Chess } from '../vendor/chess.js/chess.js';
+import { describeMove } from './coach.js';
 import { fmtDate, RESULT_LABEL, reviewItems } from './review.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -21,11 +23,27 @@ function topCounts(list, k = 5) {
   return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, k);
 }
 
+// 기보 기호(SAN) 대신 쉬운 말로 보여 주려고, 게임을 다시 두어 내 수를 말로 바꾼다
+const WORDS = new Map();
+function wordsOf(g) {
+  try {
+    const c = new Chess(g.startFen || undefined);
+    const out = [];
+    for (const san of g.moves || []) {
+      const m = c.move(san);
+      if (m.color === g.userColor) { out.push(describeMove(m, false)); WORDS.set(m.san, WORDS.get(m.san) || describeMove(m, false)); }
+      if (out.length >= FIRST_MOVES_KEPT) break;
+    }
+    return out;
+  } catch (e) { return []; }
+}
+const word = (san) => WORDS.get(san) || san;
+
 function gamesOf(color) {
   // 처음 몇 수를 따로 저장하기 전에 남은 기록은 기보에서 다시 뽑는다
   return store.load().games
     .filter((g) => g.userColor === color)
-    .map((g) => (g.first ? g : { ...g, first: userFirstMoves(g.moves || [], g.userColor) }))
+    .map((g) => ({ ...g, first: g.first || userFirstMoves(g.moves || [], g.userColor), words: wordsOf(g) }))
     .filter((g) => g.first.length);
 }
 
@@ -49,9 +67,9 @@ export function pickMission(userColor) {
   const fav2 = favoriteSecond(userColor);
   const pool = [];
   if (fav) {
-    pool.push({ id: 'new-first', w: 3, text: `평소 첫 수(${fav.san}) 말고 다른 수로 시작하기`, avoid: fav.san });
+    pool.push({ id: 'new-first', w: 3, text: `평소 첫 수(${word(fav.san)}) 말고 다른 수로 시작하기`, avoid: fav.san });
   }
-  if (fav2) pool.push({ id: 'new-second', w: 1, text: `평소 두 번째 수(${fav2.san}) 말고 다른 수 두기`, avoid: fav2.san });
+  if (fav2) pool.push({ id: 'new-second', w: 1, text: `평소 두 번째 수(${word(fav2.san)}) 말고 다른 수 두기`, avoid: fav2.san });
   pool.push({ id: 'develop', w: 1, text: '10수 안에 나이트 2개와 비숍 2개를 모두 꺼내기' });
   pool.push({ id: 'castle', w: 1, text: '10수 안에 캐슬링하기' });
   pool.push({ id: 'find', w: 1, text: '메이트·기회 알림이 뜨면 힌트 없이 1번 찾기' });
@@ -122,7 +140,7 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
 function barChart(title, rows, emptyText) {
   // rows: [{ label, value(0~100|null), detail }]
   const data = rows.filter((r) => r.value !== null);
-  if (!data.length) return `<div class="chart"><h3>${title}</h3><p class="muted small">${emptyText}</p></div>`;
+  if (!data.length) return `<div class="chart"><h3>${title}</h3><p class="mut small">${emptyText}</p></div>`;
   const bars = rows.map((r) => {
     const tip = r.value === null ? `${r.label}: 해당 없음` : `${r.label}: ${r.value}% (${r.detail})`;
     return `<div class="bar-col" tabindex="0" aria-label="${esc(tip)}">
@@ -143,7 +161,7 @@ function barChart(title, rows, emptyText) {
 export function renderRecords(root) {
   const games = store.load().games;
   if (!games.length) {
-    root.innerHTML = '<div class="card"><h2>내 기록</h2><p class="muted">아직 저장된 게임이 없어. 몇 판 두고 나면 자주 두는 첫 수, 기회 발견 비율, 퀴즈 정답률이 여기에 모여.</p></div>';
+    root.innerHTML = '<div class="card"><h2>내 기록</h2><p class="empty">아직 저장된 게임이 없어요. 몇 판 두고 나면 자주 두는 첫 수, 기회 발견 비율, 퀴즈 정답률이 여기에 모여요.</p></div>';
     return;
   }
   const res = { win: 0, draw: 0, loss: 0, stopped: 0 };
@@ -156,10 +174,10 @@ export function renderRecords(root) {
   }
 
   const topList = (entries, total) => entries.length
-    ? `<ol class="top-list">${entries.map(([san, c]) => `<li><span class="chip">${esc(san)}</span><span class="top-bar"><span style="width:${Math.round((c / total) * 100)}%"></span></span><span class="muted small">${c}번</span></li>`).join('')}</ol>`
-    : '<p class="muted small">아직 없음</p>';
+    ? `<ol class="top-list">${entries.map(([san, c]) => `<li><span class="chip">${esc(word(san))}</span><span class="top-bar"><span style="width:${Math.round((c / total) * 100)}%"></span></span><span class="mut small">${c}번</span></li>`).join('')}</ol>`
+    : '<p class="mut small">아직 없음</p>';
   const wG = gamesOf('w'), bG = gamesOf('b');
-  const seq = [...wG, ...bG].filter((g) => g.first.length >= 3).map((g) => `${g.userColor === 'w' ? '백' : '흑'}: ${g.first.slice(0, 3).join(' ')}`);
+  const seq = [...wG, ...bG].filter((g) => g.first.length >= 3).map((g) => `${g.userColor === 'w' ? '백' : '흑'}: ${g.words.slice(0, 3).join(' → ')}`);
 
   const recent = games.slice(-CHART_GAMES);
   const rowsOf = (fn) => recent.map((g, i) => {
@@ -184,18 +202,18 @@ export function renderRecords(root) {
       <div><h3>흑일 때 첫 수</h3>${topList(topCounts(bG.map((g) => g.first[0])), bG.length)}</div>
       <div><h3>처음 3수 흐름</h3>${topList(topCounts(seq, 5), seq.length)}</div>
     </div>
-    <p class="muted small">늘 같은 수만 두고 있다면, 새 게임의 미션이 다른 길을 권해 줄 거야.</p>
+    <p class="mut small">늘 같은 수만 두고 있다면, 새 게임의 미션이 다른 길을 권해 줄 거예요.</p>
   </div>
   <div class="card">
     <h2>최근 ${recent.length}게임 변화</h2>
     <div class="charts">
-      ${barChart('기회 발견 비율', rowsOf((g) => { const o = opportunityStats(g); return { a: o.found, b: o.total }; }), '아직 메이트·기회 알림이 나온 게임이 없어.')}
-      ${barChart('퀴즈 정답률', rowsOf((g) => { const q = quizStats(g); return { a: q.right, b: q.total }; }), '아직 답한 퀴즈가 없어.')}
+      ${barChart('기회 발견 비율', rowsOf((g) => { const o = opportunityStats(g); return { a: o.found, b: o.total }; }), '아직 메이트·기회 알림이 나온 게임이 없어요.')}
+      ${barChart('퀴즈 정답률', rowsOf((g) => { const q = quizStats(g); return { a: q.right, b: q.total }; }), '아직 답한 퀴즈가 없어요. 퀴즈는 복기에서 풀 수 있어요.')}
     </div>
-    <p class="muted small">막대 아래 숫자는 몇 번째 게임인지. 기회 발견 = 메이트·기회 알림 중 힌트 정답 없이 스스로 찾은 비율.</p>
+    <p class="mut small">막대 아래 숫자는 몇 번째 게임인지. 기회 발견 = 메이트·기회 알림 중 힌트 정답 없이 스스로 찾은 비율.</p>
   </div>
   <div class="card">
     <h2>최근 미션</h2>
-    ${games.slice(-8).reverse().filter((g) => g.mission).map((g) => `<div class="quiz-row"><span class="rv-move">${fmtDate(g.date)}</span>${missionHtml(g.mission)}</div>`).join('') || '<p class="muted small">아직 미션 기록이 없어.</p>'}
+    ${games.slice(-8).reverse().filter((g) => g.mission).map((g) => `<div class="quiz-row"><span class="rv-move">${fmtDate(g.date)}</span>${missionHtml(g.mission)}</div>`).join('') || '<p class="mut small">아직 미션 기록이 없어요.</p>'}
   </div>`;
 }

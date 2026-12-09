@@ -2,7 +2,8 @@ import { Chess } from '../vendor/chess.js/chess.js';
 import { Engine } from './engine.js';
 import { BoardView } from './board.js';
 import * as store from './storage.js';
-import { renderReview, addPuzzlesFromGame, fmtDate } from './review.js';
+import { renderReview, addPuzzlesFromGame } from './review.js';
+import { Replay } from './replay.js';
 import { pickMission, updateMission, missionHtml, userFirstMoves, renderRecords } from './records.js';
 import { icon, pieceSvg } from './icons.js';
 import { setupTheme } from './theme.js';
@@ -57,6 +58,11 @@ const S = {
 
 const play = new Engine('대국 엔진');
 const ana = new Engine('분석 엔진');
+const replay = new Replay(document.getElementById('view-review'), {
+  engine: ana,
+  onNewGame: () => newGame(),
+  onList: (practice) => openReview(null, practice),
+});
 
 const board = new BoardView($('board'), {
   getMoves: (sq) => {
@@ -494,8 +500,8 @@ function resultCard({ why, head, stats, note, actions }) {
     <div class="btns"></div>
     <button type="button" class="link sheet-close">판 보기</button>`;
   const box = el.querySelector('.btns');
-  // 결과 카드에서는 [새 게임] [복기 시작] 순서 (주 버튼이 오른쪽)
-  [...actions].reverse().forEach(([label, fn, primary, disabled]) => {
+  // 결과 카드에서는 주 버튼을 오른쪽에 (예: [새 게임] [복기 시작])
+  [...actions].sort((a, b) => !!a[2] - !!b[2]).forEach(([label, fn, primary, disabled]) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.innerHTML = label;
@@ -728,16 +734,24 @@ function newGame(opts = {}) {
 // ---------- 화면 전환과 복기 ----------
 
 function showView(name) {
+  if (name !== 'review' && replay.active) replay.pause();
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
   if (name === 'review') renderReviewView();
   if (name === 'records') renderRecords($('view-records'));
 }
 
-// 영상 판독식 복기 (4단계에서 채움)
-function openReplay(gameId) { openReview(gameId); }
+// 영상 판독식 복기
+function openReplay(gameId) {
+  const game = store.load().games.find((g) => g.id === gameId);
+  if (!game) { openReview(null); return; }
+  replay.open(game);
+  showView('review');
+  window.scrollTo(0, 0);
+}
 
 function openReview(gameId, scrollToPractice = false) {
+  replay.close();
   if (gameId != null) S.reviewGameId = gameId;
   showView('review');
   if (scrollToPractice) $('practice')?.scrollIntoView({ block: 'start' });
@@ -745,11 +759,9 @@ function openReview(gameId, scrollToPractice = false) {
 }
 
 function renderReviewView() {
-  const games = store.load().games;
-  const game = games.find((g) => g.id === S.reviewGameId) || games[games.length - 1] || null;
-  renderReview($('view-review'), game, games.slice(-30), {
-    selectGame: (id) => { S.reviewGameId = id; renderReviewView(); },
-    retry: (rec) => newGame({ fen: rec.fen }),
+  if (replay.active) return;
+  renderReview($('view-review'), store.load().games.slice(-30), {
+    replay: (id) => openReplay(id),
     solve: (p) => newGame({ fen: p.fen, mode: 'practice', puzzle: p }),
     deletePuzzle: (id) => {
       const data = store.load();
@@ -757,7 +769,7 @@ function renderReviewView() {
       store.save();
       renderReviewView();
     },
-  }, { missionHtml: game && game.mission ? `<div class="card"><h2>미션</h2>${missionHtml(game.mission)}</div>` : '' });
+  });
 }
 
 function setupControls() {
@@ -816,4 +828,4 @@ async function main() {
 main();
 
 // 디버그·점검용 (화면에는 드러나지 않음)
-window.__app = { S, play, ana, board, newGame, showView, store, endGame, setTab };
+window.__app = { S, play, ana, board, newGame, showView, store, endGame, setTab, replay, openReplay };

@@ -293,3 +293,58 @@ details summary { cursor: pointer; color: var(--mut); margin-top: 8px; }
 .panel-head .btn-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .panel-head .btn-row button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; font-size: 14px; }
 .sheet .sheet-close { margin-top: 12px; font-size: 13px; color: var(--mut); }
+
+/* ---------- 영상 판독식 복기 ---------- */
+#view-review.active:has(.replay) { max-width: none; display: block; }
+.replay { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
+@media (max-width: 900px) { .replay { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
+.tl-wrap { padding: 14px 16px 4px; }
+.tl { position: relative; height: 6px; border-radius: 3px; background: var(--soft); margin: 10px 0 12px; cursor: pointer; box-shadow: inset 0 0 0 1px var(--line); }
+.tl::before { content: ""; position: absolute; inset: -12px 0; } /* 누르기 쉬운 영역 */
+.tl .fill { position: absolute; inset: 0 auto 0 0; background: var(--acc); border-radius: 3px; pointer-events: none; }
+.tl .knob { position: absolute; top: 50%; width: 4px; height: 16px; border-radius: 2px; background: var(--ink); transform: translate(-50%, -50%); pointer-events: none; }
+/* 멈춤 표시: 놓친 메이트=빨간 마름모, 큰 실수=주황 세모, 놓친 기회=노란 동그라미, 퀴즈=보라 네모 */
+.mk { display: inline-block; width: 14px; height: 14px; padding: 0; min-height: 0; border: none; border-radius: 0; flex: none; }
+.tl .mk { position: absolute; top: 50%; transform: translate(-50%, -50%); cursor: pointer; z-index: 2; }
+.tl .mk::after { content: ""; position: absolute; inset: -8px; }
+.mk.mate { background: var(--bad); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.mk.blunder { background: var(--blunder); clip-path: polygon(50% 4%, 100% 96%, 0 96%); }
+.mk.chance { background: var(--chance); border-radius: 50%; }
+.mk.quiz { background: var(--quiz); border-radius: 2px; transform: scale(.85); }
+.tl .mk.quiz { transform: translate(-50%, -50%) scale(.85); }
+.tl .mk.solved, .tl .mk.failed, .tl .mk.skipped { opacity: .4; }
+.mk.solo { width: 12px; height: 12px; vertical-align: -1px; }
+.tl-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--mut); }
+.tl-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.tl-legend .mk { width: 11px; height: 11px; }
+.rp-body { min-height: 260px; border-top: 1px solid var(--line); margin-top: 10px; }
+.stop-head { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
+.stop-head .mk { margin-top: 5px; }
+.stop-head .ttl { display: block; font-weight: 700; font-size: 16px; }
+.stop-head .sub { display: block; color: var(--mut); font-size: 13px; }
+.ask { font-weight: 500; margin: 6px 0; }
+.fb { margin: 8px 0; font-size: 14px; }
+.fb.ok { color: var(--ok); font-weight: 500; }
+.fb.bad { color: var(--bad-ink); }
+.fb.info { color: var(--mut); }
+.tries { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.tries i { width: 8px; height: 8px; border-radius: 50%; background: var(--acc); }
+.tries i.x { background: var(--line); }
+.opts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.opt { text-align: left; display: flex; flex-direction: column; gap: 0; padding: 8px 12px; }
+.opt b { font-weight: 500; font-size: 14px; }
+.opt span { font-size: 12px; color: var(--mut); }
+.opt.right { border-color: var(--ok); background: var(--ok-soft); opacity: 1; }
+.opt.right b { color: var(--ok); }
+.opt.wrong { border-color: var(--bad); background: var(--bad-soft); opacity: 1; }
+.opt.wrong b { color: var(--bad-ink); }
+.rp-body > button.primary, .rp-body .btn-row button { display: inline-flex; align-items: center; gap: 6px; }
+.rp-body .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.rp-body .stat3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0 10px; }
+.rp-body .stat3 div { background: var(--soft); border-radius: 10px; padding: 8px 0; font-size: 12px; color: var(--mut); text-align: center; }
+.rp-body .stat3 b { display: block; font-size: 18px; color: var(--ink); }
+.sum-mission { margin-top: 10px; }
+.rp-foot button { flex: 1 1 100px; }
+.acts button span { white-space: nowrap; }
+.fb.answer { color: var(--ink); }
+.tl .mk.quiz { top: calc(50% - 13px); }
