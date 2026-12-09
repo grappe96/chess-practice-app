@@ -6,6 +6,7 @@ import { renderReview, addPuzzlesFromGame, fmtDate } from './review.js';
 import { pickMission, updateMission, missionHtml, userFirstMoves, renderRecords } from './records.js';
 import { icon, pieceSvg } from './icons.js';
 import { setupTheme } from './theme.js';
+import { buildStops, gameCounts } from './stops.js';
 import {
   MATE_ALERT_MAX, CHANCE_MIN_GAIN, CHANCE_KEEP, scoreToCp, uciToMove, uciToSan,
   kingEscapeSquares, checkingMoves, other, describeMove, describeUci, candLabel,
@@ -439,24 +440,73 @@ function endGame(reason) {
   $('think').textContent = '';
   board.clearSelection();
 
+  const colorName = (c) => (c === 'w' ? '백' : '흑');
   let text = `${RESULT_HEAD[S.result] || '게임 끝'} · ${reason}`;
+  let why;
+  if (S.result === 'win' || S.result === 'loss') {
+    const winner = S.result === 'win' ? S.userColor : other(S.userColor);
+    why = `${colorName(winner)} 승리 · ${reason}`;
+  } else why = `무승부 · ${reason}`;
   const actions = [];
+  let card;
   if (S.mode === 'game') {
     refreshMission(true);
-    saveGame(text);
-    actions.push(['복기 보기', () => openReview(S.lastGameId), true]);
-    actions.push(['새 게임', () => newGame()]);
+    const game = saveGame(text);
+    const startReview = () => (game ? openReplay(game.id) : openReview(null));
+    actions.push([`${icon('play', 'ico sm')}복기 시작`, startReview, true, !game]);
+    actions.push([`${icon('plus', 'ico sm')}새 게임`, () => newGame()]);
+    const counts = game ? gameCounts(game, buildStops(game)) : { mate: 0, chance: 0, quiz: 0 };
+    card = resultCard({
+      why, head: RESULT_HEAD[S.result] || '게임 끝',
+      stats: [[counts.mate, '놓친 메이트'], [counts.chance, '놓친 기회'], [counts.quiz, '퀴즈']],
+      note: game ? '' : '한 수도 두지 않아 기록하지 않았어요.',
+      actions,
+    });
   } else if (S.mode === 'practice') {
     const win = S.result === 'win';
     finishPuzzle(win);
     text = win ? `성공! ${S.puzzle.n}수 안에 메이트했어요` : `실패 · ${reason}`;
-    actions.push(['다시 도전', () => newGame(S.lastOpts), !win]);
-    actions.push(['연습장으로', () => openReview(null, true), win]);
+    actions.push([`${icon('restart', 'ico sm')}다시 도전`, () => newGame(S.lastOpts), !win]);
+    actions.push([`${icon('puzzle', 'ico sm')}연습장으로`, () => openReview(null, true), win]);
+    card = resultCard({
+      why: `메이트 연습장 · ${S.puzzle.n}수 메이트`,
+      head: win ? '성공했어요!' : '아쉬워요, 실패했어요',
+      note: win ? '' : reason,
+      actions,
+    });
   }
   renderBanner();
   setStatus(text, true);
   renderActs();
   renderOverActions(actions);
+  if (card) board.setOverlay(card);
+}
+
+// 게임이 끝나면 판을 어둡게 덮는 결과 카드
+function resultCard({ why, head, stats, note, actions }) {
+  const el = document.createElement('div');
+  el.className = 'sheet';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', head);
+  el.innerHTML = `<div class="why">${esc(why)}</div><h3>${esc(head)}</h3>
+    ${note ? `<p class="why">${esc(note)}</p>` : ''}
+    ${stats ? `<div class="stat3">${stats.map(([n, l]) => `<div><b>${n}</b>${l}</div>`).join('')}</div>` : '<div style="height:12px"></div>'}
+    <div class="btns"></div>
+    <button type="button" class="link sheet-close">판 보기</button>`;
+  const box = el.querySelector('.btns');
+  // 결과 카드에서는 [새 게임] [복기 시작] 순서 (주 버튼이 오른쪽)
+  [...actions].reverse().forEach(([label, fn, primary, disabled]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.innerHTML = label;
+    if (primary) b.className = 'primary';
+    b.disabled = !!disabled;
+    b.addEventListener('click', fn);
+    box.appendChild(b);
+  });
+  el.querySelector('.sheet-close').addEventListener('click', () => board.setOverlay(null));
+  setTimeout(() => box.querySelector('.primary')?.focus({ preventScroll: true }), 50);
+  return el;
 }
 
 function renderOverActions(actions) {
@@ -469,10 +519,11 @@ function renderOverActions(actions) {
   }
   box.innerHTML = '';
   box.classList.toggle('hidden', !actions.length);
-  for (const [label, fn, primary] of actions) {
+  for (const [label, fn, primary, disabled] of actions) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = label;
+    b.innerHTML = label;
+    b.disabled = !!disabled;
     if (primary) b.className = 'primary';
     b.addEventListener('click', fn);
     box.appendChild(b);
@@ -485,11 +536,12 @@ function cleanRecord(r) {
 }
 
 function saveGame(text) {
-  if (S.saved || userPlies() === 0) return;
+  if (S.saved || userPlies() === 0) return null;
   S.saved = true;
   const game = {
     id: S.startedAt,
     date: S.startedAt,
+    startFen: S.startFen || null,
     userColor: S.userColor,
     level: S.level,
     result: S.result,
@@ -507,6 +559,7 @@ function saveGame(text) {
   store.save();
   addPuzzlesFromGame(game);
   S.lastGameId = game.id;
+  return game;
 }
 
 // 연습장 퍼즐 결과 저장
@@ -634,6 +687,7 @@ function newGame(opts = {}) {
   S.startedAt = Date.now();
   const pick = $('sel-color').value;
   S.level = +$('sel-level').value;
+  S.startFen = opts.fen || null;
   S.chess = new Chess(opts.fen || undefined);
   S.userColor = opts.fen ? S.chess.turn() : pick === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : pick;
   S.over = false;
@@ -679,6 +733,9 @@ function showView(name) {
   if (name === 'review') renderReviewView();
   if (name === 'records') renderRecords($('view-records'));
 }
+
+// 영상 판독식 복기 (4단계에서 채움)
+function openReplay(gameId) { openReview(gameId); }
 
 function openReview(gameId, scrollToPractice = false) {
   if (gameId != null) S.reviewGameId = gameId;

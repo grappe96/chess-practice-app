@@ -290,3 +290,6 @@ details summary { cursor: pointer; color: var(--mut); margin-top: 8px; }
   .nav button { flex: 1; }
   main { padding: 12px 12px; }
 }
+.panel-head .btn-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.panel-head .btn-row button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; font-size: 14px; }
+.sheet .sheet-close { margin-top: 12px; font-size: 13px; color: var(--mut); }

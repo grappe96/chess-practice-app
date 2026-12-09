@@ -3,11 +3,11 @@ import { Chess } from '../vendor/chess.js/chess.js';
 import { pieceName } from './board.js';
 
 export const INTENTS = [
-  { id: 'attack', label: '내 기물 공격' },
-  { id: 'defend', label: '자기 기물 방어' },
-  { id: 'check', label: '체크·킹 압박' },
-  { id: 'mate', label: '메이트를 노리려고' },
-  { id: 'develop', label: '기물 전개' },
+  { id: 'attack', label: '내 기물을 노림', desc: '내 기물을 새로 공격해서 잡으려는 수' },
+  { id: 'defend', label: '자기 기물을 지킴', desc: '위험한 자기 기물을 피하거나 지켜 주는 수' },
+  { id: 'check', label: '내 킹을 압박', desc: '체크를 걸거나 내 킹 주변 칸을 노리는 수' },
+  { id: 'mate', label: '메이트를 준비', desc: '그냥 두면 몇 수 안에 메이트가 되는 수' },
+  { id: 'develop', label: '잠자던 기물을 꺼냄', desc: '처음 자리에 있던 기물을 움직이거나 캐슬링하는 수' },
 ];
 // 여러 개가 맞으면 이 순서로 "핵심 의도"를 고른다
 const PRIORITY = ['mate', 'check', 'attack', 'defend', 'develop'];
@@ -58,20 +58,20 @@ export function classifyMove(fenBefore, move, threat) {
   if (threat) {
     found.mate = {
       arrows: [{ from: threat.move.slice(0, 2), to: threat.move.slice(2, 4) }],
-      text: `다음에 ${threat.moveSan || threat.move}${threat.n > 1 ? ' 같은 수로 시작해서' : ''} ${threat.n}수 안에 메이트하려는 수야.`,
+      text: `그냥 두면 상대가 ${threat.n}수 안에 메이트할 수 있는 자리를 만든 수예요. 화살표가 그 첫 수예요.`,
     };
   }
 
   // 2) 체크·킹 압박
   const myKing = A.findPiece({ type: 'k', color: me })[0];
   if (move.san.includes('+') || move.san.includes('#')) {
-    found.check = { arrows: [{ from: move.to, to: myKing }], text: `${move.san}: 내 킹에 체크를 건 수야.` };
+    found.check = { arrows: [{ from: move.to, to: myKing }], text: '내 킹에 체크를 건 수예요.' };
   } else {
     const zone = kingZone(myKing);
     const after = zone.filter((sq) => A.attackers(sq, opp).includes(move.to)).length;
     const before = zone.filter((sq) => B.attackers(sq, opp).includes(move.from)).length;
     if (after >= 2 && after > before) {
-      found.check = { arrows: [{ from: move.to, to: myKing }], text: `${name(move.to)}이(가) 내 킹 주변 칸 ${after}개를 노리고 있어. 킹을 압박하는 수야.` };
+      found.check = { arrows: [{ from: move.to, to: myKing }], text: `${name(move.to)}이(가) 내 킹 주변 칸 ${after}개를 노리고 있어요. 킹을 압박하는 수예요.` };
     }
   }
 
@@ -92,28 +92,29 @@ export function classifyMove(fenBefore, move, threat) {
     const top = newly.slice(0, 2);
     found.attack = {
       arrows: top.map((x) => ({ from: x.by, to: x.sq })),
-      text: `${top.map((x) => `내 ${name(x.sq)}`).join(', ')}을(를) 새로 공격하는 수야.`,
+      text: `${top.map((x) => `내 ${name(x.sq)}`).join(', ')}을(를) 새로 공격하는 수예요.`,
     };
   }
 
   // 4) 자기 기물 방어: 공격받던 기물이 피하거나, 위험한 자기 기물을 새로 지킴
   if (B.attackers(move.from, me).length && hanging(B, move.from, opp)) {
-    found.defend = { arrows: [{ from: move.from, to: move.to }], text: `공격받던 ${name(move.from, B)}을(를) 안전한 곳으로 옮긴 수야.` };
+    found.defend = { arrows: [{ from: move.from, to: move.to }], text: `공격받던 ${name(move.from, B)}을(를) 안전한 곳으로 옮긴 수예요.` };
   } else {
     for (const pc of squaresOf(A, opp)) {
       if (pc.type === 'k' || pc.square === move.to) continue;
       if (!hanging(B, pc.square, opp)) continue;
       if (hanging(A, pc.square, opp)) continue;
-      found.defend = { arrows: [{ from: move.to, to: pc.square }], text: `위험하던 ${name(pc.square)}을(를) 지키는 수야.` };
+      found.defend = { arrows: [{ from: move.to, to: pc.square }], text: `위험하던 ${name(pc.square)}을(를) 지키는 수예요.` };
       break;
     }
   }
 
-  // 5) 기물 전개: 초반에 나이트·비숍이 처음 나오거나 캐슬링
+  // 5) 잠자던 기물을 꺼냄: 처음 줄(백 1줄, 흑 8줄)에 있던 나이트·비숍·룩·퀸이 나오거나 캐슬링
   const homeRank = opp === 'w' ? '1' : '8';
-  const moveNo = +fenBefore.split(' ')[5];
-  if (moveNo <= 12 && ((['n', 'b'].includes(move.piece) && move.from[1] === homeRank) || move.san.startsWith('O-O'))) {
-    found.develop = { arrows: [{ from: move.from, to: move.to }], text: move.san.startsWith('O-O') ? '캐슬링으로 킹을 안전하게 하고 룩을 꺼내는 수야.' : `${pieceName(move.piece)}를 처음 꺼내는 전개 수야.` };
+  if (move.san.startsWith('O-O')) {
+    found.develop = { arrows: [{ from: move.from, to: move.to }], text: '캐슬링으로 킹을 안전하게 하고 룩을 꺼내는 수예요.' };
+  } else if (['n', 'b', 'r', 'q'].includes(move.piece) && move.from[1] === homeRank && move.to[1] !== homeRank) {
+    found.develop = { arrows: [{ from: move.from, to: move.to }], text: `처음 자리에 있던 ${pieceName(move.piece)}${move.piece === 'n' ? '를' : '을'} 꺼내 싸움에 끌어들이는 수예요.` };
   }
 
   const ids = PRIORITY.filter((id) => found[id]);
