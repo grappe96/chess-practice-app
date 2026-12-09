@@ -44,8 +44,9 @@ tools/              엔진 점검 페이지
 | Stockfish 19 | 체스 엔진 | GPL-3.0 | https://github.com/official-stockfish/Stockfish |
 | Stockfish.js 19.0.1 (lite, single-threaded) | Stockfish의 WebAssembly 빌드 | GPL-3.0 | https://github.com/nmrugg/stockfish.js (`engine/Copying.txt`) |
 | chess.js 1.4.0 | 수 생성·규칙 판정 | BSD-2-Clause, Copyright (c) 2025 Jeff Hlywa | https://github.com/jhlywa/chess.js (`vendor/chess.js/LICENSE`) |
+| IBM Plex Sans KR | 화면 글꼴 (Google Fonts에서 불러옴, 없으면 시스템 글꼴) | SIL Open Font License 1.1 | https://github.com/IBM/plex |
 
-기물은 이미지 대신 유니코드 체스 기호(♚♛♜♝♞♟)로 그립니다.
+기물(평면 실루엣)과 선 아이콘은 이 저장소에서 직접 그린 SVG입니다. 외부 기물 이미지는 쓰지 않습니다.
 
 ## 라이선스
 

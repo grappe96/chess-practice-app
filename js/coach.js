@@ -36,7 +36,47 @@ export function pvToSan(fen, pv, max = 6) {
   return out;
 }
 
-const NEIGHBORS = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+// ---------- 수를 쉬운 말로 ----------
+const PN = {
+  k: ['킹', '을', '으로'], q: ['퀸', '을', '으로'], r: ['룩', '을', '으로'],
+  b: ['비숍', '을', '으로'], n: ['나이트', '를', '로'], p: ['폰', '을', '으로'],
+};
+// 칸 이름 뒤 조사: 숫자를 읽었을 때 받침(삼, 육)이 있으면 '으로'
+const toSq = (sq) => `${sq}${/[36]$/.test(sq) ? '으로' : '로'}`;
+
+// chess.js verbose move -> "나이트를 g5로", "비숍으로 f7 잡기 · 체크", "캐슬링(킹 쪽)"
+export function describeMove(m, suffix = true) {
+  let s;
+  if (m.san.startsWith('O-O-O')) s = '캐슬링(퀸 쪽)';
+  else if (m.san.startsWith('O-O')) s = '캐슬링(킹 쪽)';
+  else {
+    let [name, obj, by] = PN[m.piece];
+    // 같은 칸으로 갈 수 있는 같은 기물이 둘이면 출발 칸을 붙인다 (예: d1 룩을 d8로)
+    if (/^[NBRQK][a-h1-8]{1,2}x?[a-h][1-8]/.test(m.san)) name = `${m.from} ${name}`;
+    s =m.captured ? `${name}${by} ${m.to} 잡기` : `${name}${obj} ${toSq(m.to)}`;
+    if (m.promotion) s += ` · ${PN[m.promotion][0]}${PN[m.promotion][2]} 승진`;
+  }
+  if (!suffix) return s;
+  if (m.san.endsWith('#')) s += ' · 메이트';
+  else if (m.san.endsWith('+')) s += ' · 체크';
+  return s;
+}
+
+export function describeUci(fen, uci) {
+  try { return describeMove(new Chess(fen).move(uciToMove(uci))); } catch (e) { return uci; }
+}
+
+// 후보 수 말 평가: 1위와의 차이(센티폰) 기준
+export const CAND_SIMILAR = 50;   // 0.5점 이내 "비슷함"
+export const CAND_SLIGHT = 150;   // 0.5~1.5점 "조금 손해", 그 이상 "손해"
+export function candLabel(i, diff) {
+  if (i === 0) return ['가장 좋음', 'ok'];
+  if (diff <= CAND_SIMILAR) return ['비슷함', ''];
+  if (diff <= CAND_SLIGHT) return ['조금 손해', 'warn'];
+  return ['손해', 'bad'];
+}
+
+const NEIGHBORS =[[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
 
 // 상대 킹이 (상대 차례라면) 갈 수 있는 칸들. 상대 킹을 판에서 빼고 내 공격 범위를 계산한다.
 export function kingEscapeSquares(fen, kingColor) {

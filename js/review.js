@@ -25,9 +25,9 @@ function moveLabel(r) {
 }
 
 function recTitle(r) {
-  if (r.kind === 'mate') return `♚ ${r.n}수 메이트`;
+  if (r.kind === 'mate') return `${r.n}수 메이트`;
   const gain = r.e0 == null ? null : Math.round((r.e1 - r.e0) / 100);
-  return `👀 기회${gain ? ` (약 +${gain}점)` : ''}`;
+  return `기회${gain ? ` (약 +${gain}점)` : ''}`;
 }
 
 // 리뷰 화면에 보여 줄 알림 기록 (메이트 수순 중간에 다시 뜬 알림은 뺀다)
@@ -101,7 +101,7 @@ export function renderPractice(root, handlers) {
   card.innerHTML = `<h2>메이트 연습장 <span class="muted small">${list.length}개 · 푼 것 ${solved}개</span></h2>
     ${list.length ? '' : '<p class="muted">놓친 메이트 국면이 여기에 자동으로 모여. 아직은 비어 있어.</p>'}
     <ol class="pz-list">${list.slice().reverse().map((p) => `<li class="pz-item">
-      <span class="pz-title">♚ ${p.n}수 메이트 <span class="muted small">${fmtDate(p.date)} 게임 ${p.moveNo}수 · ${p.fen.split(' ')[1] === 'w' ? '백' : '흑'} 차례</span></span>
+      <span class="pz-title">${p.n}수 메이트 <span class="muted small">${fmtDate(p.date)} 게임 ${p.moveNo}수 · ${p.fen.split(' ')[1] === 'w' ? '백' : '흑'} 차례</span></span>
       <span class="badge ${p.solved ? 'ok' : 'mid'}">${p.solved ? '풀었음' : `도전 ${p.attempts || 0}번`}</span>
       <button type="button" class="pz-solve primary" data-id="${p.id}">${p.solved ? '다시 풀기' : '풀기'}</button>
       <button type="button" class="pz-del link" data-id="${p.id}" title="연습장에서 빼기">빼기</button>

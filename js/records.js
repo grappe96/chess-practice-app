@@ -1,5 +1,6 @@
 // 내 기록 화면 + 다른 길 미션
 import * as store from './storage.js';
+import { icon } from './icons.js';
 import { fmtDate, RESULT_LABEL, reviewItems } from './review.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -53,7 +54,7 @@ export function pickMission(userColor) {
   if (fav2) pool.push({ id: 'new-second', w: 1, text: `평소 두 번째 수(${fav2.san}) 말고 다른 수 두기`, avoid: fav2.san });
   pool.push({ id: 'develop', w: 1, text: '10수 안에 나이트 2개와 비숍 2개를 모두 꺼내기' });
   pool.push({ id: 'castle', w: 1, text: '10수 안에 캐슬링하기' });
-  pool.push({ id: 'quiz', w: 1, text: '상대 의도 퀴즈 2개 이상 맞히기' });
+  pool.push({ id: 'find', w: 1, text: '메이트·기회 알림이 뜨면 힌트 없이 1번 찾기' });
   const total = pool.reduce((s, x) => s + x.w, 0);
   let r = Math.random() * total;
   const m = pool.find((x) => (r -= x.w) < 0) || pool[0];
@@ -63,7 +64,7 @@ export function pickMission(userColor) {
 // 내 수를 둘 때마다 / 퀴즈에 답할 때마다 / 게임 끝에 부른다
 export function updateMission(mission, ctx, atEnd = false) {
   if (!mission || mission.status !== 'active') return mission;
-  const { first, chess, quizzes, userColor } = ctx;
+  const { first, chess, userColor } = ctx;
   const n = first.length;
   let res = null;
   switch (mission.id) {
@@ -85,8 +86,11 @@ export function updateMission(mission, ctx, atEnd = false) {
       if (ctx.castled && n <= 10) res = true;
       else if (n >= 10) res = false;
       break;
-    case 'quiz':
-      if (quizzes.filter((q) => q.correct).length >= 2) res = true;
+    case 'find':
+      if ((ctx.records || []).some((r) => !r.cont && r.status === 'found')) res = true;
+      break;
+    case 'quiz': // 예전 기록용 (퀴즈는 이제 복기에서 냄)
+      if ((ctx.quizzes || []).filter((q) => q.correct).length >= 2) res = true;
       break;
     default:
   }
@@ -97,8 +101,8 @@ export function updateMission(mission, ctx, atEnd = false) {
 
 export function missionHtml(mission) {
   if (!mission) return '';
-  const label = { active: ['진행 중', 'mid'], success: ['성공', 'ok'], fail: ['실패', 'bad'] }[mission.status];
-  return `<div class="mission-line"><span>🎯 ${esc(mission.text)}</span><span class="badge ${label[1]}">${label[0]}</span></div>`;
+  const label = { active: ['진행 중', ''], success: ['성공', 'ok'], fail: ['실패', 'bad'] }[mission.status];
+  return `<div class="mission-line">${icon('target', 'ico sm')}<span class="txt">${esc(mission.text)}</span><span class="pill ${label[1]}">${label[0]}</span></div>`;
 }
 
 // ---------- 내 기록 화면 ----------
